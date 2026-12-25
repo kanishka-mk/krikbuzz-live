@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Krikbuzz Live</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; background: #f4f6f5; color: #14211c; }
+  main { max-width: 640px; margin: auto; padding: 16px; }
+  section { background: #fff; border-radius: 10px; padding: 14px; margin-bottom: 12px; }
+  h1 { font-size: 1.3rem; } h2 { font-size: 1.05rem; margin-top: 0; }
+  #score { font-size: 2.4rem; font-weight: bold; }
+  input, select, button { font: inherit; padding: 9px; margin: 3px 0; max-width: 100%; box-sizing: border-box; }
+  button { background: #0b6b46; color: #fff; border: 0; border-radius: 6px; cursor: pointer; }
+  ul { list-style: none; padding: 0; max-height: 260px; overflow-y: auto; }
+  li { padding: 7px 0; border-bottom: 1px solid #e3e8e5; overflow-wrap: anywhere; }
+  .note { color: #52635b; min-height: 1.2em; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Krikbuzz Live</h1>
+
+  <section aria-labelledby="h-score">
+    <h2 id="h-score">Demo match</h2>
+    <div id="score" aria-live="polite">Loading…</div>
+    <div id="detail"></div>
+    <div id="status" class="note" role="status">Connecting…</div>
+  </section>
+
+  <section>
+    <h2>Ball by ball</h2>
+    <ul id="feed" tabindex="0" aria-label="Ball by ball commentary"><li>Waiting for the first ball…</li></ul>
+  </section>
+
+  <section>
+    <h2>Account</h2>
+    <form id="account">
+      <input id="name" placeholder="Name (for sign up)" aria-label="Name" autocomplete="name">
+      <input id="email" type="email" placeholder="Email" aria-label="Email" required>
+      <input id="password" type="password" placeholder="Password (6+ characters)" aria-label="Password" required>
+      <button name="action" value="login">Log in</button>
+      <button name="action" value="signup">Sign up</button>
+    </form>
+    <div id="who" class="note" role="status">Log in to predict and chat.</div>
+  </section>
+
+  <section>
+    <h2>Guess the runs in an over</h2>
+    <form id="predict">
+      <label>Innings <select id="innings"><option>1</option><option>2</option></select></label>
+      <label>Over <input id="over" type="number" min="1" max="10" required></label>
+      <label>Runs <select id="bucket"><option>0-5</option><option>6-10</option><option>11+</option></select></label>
+      <button>Predict</button>
+    </form>
+    <div id="predictNote" class="note" role="status"></div>
+    <h2>Leaderboard</h2>
+    <ul id="board"><li>Loading…</li></ul>
+  </section>
+
+  <section>
+    <h2>Ask the match</h2>
+    <form id="ask">
+      <input id="question" placeholder="Who is the top scorer?" aria-label="Your question" required>
+      <button>Ask</button>
+    </form>
+    <div id="answer" class="note" role="status"></div>
+  </section>
+
+  <section>
+    <h2>Fan chat</h2>
+    <ul id="chat" tabindex="0" aria-label="Chat messages"><li>Loading…</li></ul>
+    <form id="send">
+      <input id="message" maxlength="300" placeholder="Say something" aria-label="Chat message" required>
+      <button>Send</button>
+    </form>
+    <div id="chatNote" class="note" role="status"></div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const api = "/api/matches/demo";
+const wsBase = (location.protocol === "https:" ? "wss://" : "ws://") + location.host;
+let token = null, lastSeq = 0;
+
+async function call(url, body) {
+  const options = body ? { method: "POST", body: JSON.stringify(body),
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + token } } : {};
+  const reply = await fetch(url, options);
+  const data = await reply.json().catch(() => ({}));
+  if (!reply.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Something went wrong");
+  return data;
+}
+
+// Adds text safely: textContent never runs HTML typed by a user
+function addItem(list, text, top) {
+  if (list.dataset.empty !== "no") { list.textContent = ""; list.dataset.empty = "no"; }
+  const li = document.createElement("li");
+  li.textContent = text;
+  if (top) list.prepend(li); else list.append(li);
+  while (list.children.length > 60) (top ? list.lastChild : list.firstChild).remove();
+}
+
+function showBall(b) {
+  lastSeq = b.seq;
+  $("score").textContent = `${b.runs}/${b.wickets}`;
+  $("detail").textContent = `Innings ${b.innings} · ${b.overs} overs · run rate ${b.run_rate}`
+    + (b.target ? ` · target ${b.target}` : "");
+  addItem($("feed"), `${b.over}.${b.ball}  ${b.commentary || ""}`, true);
+}
+
+function connect() {
+  const socket = new WebSocket(`${wsBase}/ws?matchId=demo&since=${lastSeq}`);
+  socket.onopen = () => $("status").textContent = "Live";
+  socket.onmessage = e => showBall(JSON.parse(e.data));
+  socket.onclose = () => { $("status").textContent = "Connection lost. Reconnecting…"; setTimeout(connect, 2000); };
+}
+
+function addChat(m) { addItem($("chat"), `${m.name}: ${m.text}`); $("chat").scrollTop = $("chat").scrollHeight; }
+
+async function loadChat() {
+  try {
+    const { messages } = await call(api + "/chat");
+    $("chat").textContent = ""; $("chat").dataset.empty = "";
+    if (messages.length) messages.forEach(addChat); else $("chat").innerHTML = "<li>No messages yet.</li>";
+  } catch { $("chat").innerHTML = "<li>Could not load chat.</li>"; }
+}
+
+function connectChat() {
+  const socket = new WebSocket(wsBase + "/ws/chat");
+  socket.onopen = loadChat;
+  socket.onmessage = e => addChat(JSON.parse(e.data));
+  socket.onclose = () => setTimeout(connectChat, 2000);
+}
+
+async function loadBoard() {
+  try {
+    const { leaderboard } = await call(api + "/leaderboard");
+    $("board").textContent = "";
+    for (const r of leaderboard) addItem($("board"), `${r.rank}. ${r.name}: ${r.points} points`), $("board").dataset.empty = "no";
+    if (!leaderboard.length) { $("board").innerHTML = "<li>No guesses scored yet.</li>"; $("board").dataset.empty = ""; }
+  } catch { $("board").innerHTML = "<li>Could not load the leaderboard.</li>"; }
+}
+
+// Runs a form action and shows any error in its note
+function onSubmit(form, note, action) {
+  $(form).onsubmit = async e => {
+    e.preventDefault();
+    $(note).textContent = "Please wait…";
+    try { $(note).textContent = await action(e); }
+    catch (error) { $(note).textContent = error.message; }
+  };
+}
+
+onSubmit("account", "who", async e => {
+  const action = e.submitter?.value || "login";
+  const body = { email: $("email").value, password: $("password").value };
+  if (action === "signup") body.name = $("name").value;
+  const data = await call("/api/auth/" + action, body);
+  token = data.token;
+  return "Logged in as " + data.user.name;
+});
+
+onSubmit("predict", "predictNote", async () => {
+  await call(api + "/predictions", { innings: +$("innings").value, over: +$("over").value, bucket: $("bucket").value });
+  return "Guess saved.";
+});
+
+onSubmit("ask", "answer", async () => (await call(api + "/ask", { question: $("question").value })).answer);
+
+onSubmit("send", "chatNote", async () => {
+  await call(api + "/chat", { text: $("message").value });
+  $("message").value = "";
+  return "";
+});
+
+// Start by showing only the latest 20 balls
+call("/api/matches").then(m => { lastSeq = Math.max((m[0].score?.seq || 0) - 20, 0); })
+  .catch(() => $("status").textContent = "Could not load the match.")
+  .finally(connect);
+connectChat();
+loadBoard();
+setInterval(loadBoard, 5000);
+</script>
+</body>
+</html>

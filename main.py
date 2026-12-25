@@ -5,11 +5,13 @@ from datetime import datetime, timedelta, timezone
 import jwt
 import psycopg
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from match import lifespan, router
 from predict import router as predict_router
 from ai import router as ai_router
+
 DATABASE_URL = os.environ["DATABASE_URL"]
 SECRET_KEY = os.environ["SECRET_KEY"]
 
@@ -17,6 +19,8 @@ app = FastAPI(lifespan=lifespan)
 app.include_router(router)
 app.include_router(predict_router)
 app.include_router(ai_router)
+
+
 def get_db():
     return psycopg.connect(DATABASE_URL)
 
@@ -60,6 +64,11 @@ def make_reply(user_id, email, name, role):
     token = jwt.encode({"sub": str(user_id), "exp": expires}, SECRET_KEY, algorithm="HS256")
     user = {"id": user_id, "email": email, "name": name, "role": role}
     return {"token": token, "user": user}
+
+
+@app.get("/")
+def home():
+    return FileResponse("index.html")
 
 
 @app.get("/api/health")
