@@ -8,13 +8,13 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
 from match import lifespan, router
-
+from predict import router as predict_router
 DATABASE_URL = os.environ["DATABASE_URL"]
 SECRET_KEY = os.environ["SECRET_KEY"]
 
 app = FastAPI(lifespan=lifespan)
 app.include_router(router)
-
+app.include_router(predict_router)
 
 def get_db():
     return psycopg.connect(DATABASE_URL)
