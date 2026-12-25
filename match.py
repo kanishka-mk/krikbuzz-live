@@ -16,7 +16,7 @@ OVERS = 10
 router = APIRouter()
 clients = set()  # one queue for each connected fan
 lock = asyncio.Lock()  # only one ball can be bowled at a time
-
+after_ball = []  # extra jobs to run after every ball
 
 def get_db():
     return psycopg.connect(DATABASE_URL)
@@ -79,9 +79,10 @@ def save_new_ball():
     ball = next_ball(last_ball())
     with get_db() as db:
         db.execute("INSERT INTO balls (seq, data) VALUES (%s, %s)", (ball["seq"], Jsonb(ball)))
+        for job in after_ball:
+            job(db, ball)
         db.execute("DELETE FROM balls WHERE seq <= %s", (ball["seq"] - 3000,))  # save space
     return ball
-
 
 async def bowl():
     async with lock:
