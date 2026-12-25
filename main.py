@@ -6,11 +6,12 @@ import jwt
 import psycopg
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
-
+from match import lifespan, router
 DATABASE_URL = os.environ["DATABASE_URL"]
 SECRET_KEY = os.environ["SECRET_KEY"]
 
-app = FastAPI()
+app = FastAPI(lifespan=lifespan)
+app.include_router(router)
 
 
 def get_db():
