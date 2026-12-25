@@ -1,6 +1,7 @@
 import asyncio
 import os
 import random
+import time
 from contextlib import asynccontextmanager
 
 import jwt
@@ -12,11 +13,14 @@ DATABASE_URL = os.environ["DATABASE_URL"]
 SECRET_KEY = os.environ["SECRET_KEY"]
 BALL_SECONDS = 2.5
 OVERS = 10
+IDLE_SECONDS = 600  # pause when unused, to stay within the free database limit
 
 router = APIRouter()
 clients = set()  # one queue for each connected fan
 lock = asyncio.Lock()  # only one ball can be bowled at a time
 after_ball = []  # extra jobs to run after every ball
+last_used = time.time()
+
 
 def get_db():
     return psycopg.connect(DATABASE_URL)
@@ -84,6 +88,7 @@ def save_new_ball():
         db.execute("DELETE FROM balls WHERE seq <= %s", (ball["seq"] - 3000,))  # save space
     return ball
 
+
 async def bowl():
     async with lock:
         ball = await asyncio.to_thread(save_new_ball)
@@ -95,7 +100,8 @@ async def bowl():
 async def simulator():
     while True:
         try:
-            await bowl()
+            if clients or time.time() - last_used < IDLE_SECONDS:
+                await bowl()
         except Exception as error:
             print("Simulator error:", error)
         await asyncio.sleep(BALL_SECONDS)
@@ -110,13 +116,20 @@ async def lifespan(app):
     task.cancel()
 
 
+def mark_used():
+    global last_used
+    last_used = time.time()
+
+
 def check_match(match_id):
+    mark_used()
     if match_id != "demo":
         raise HTTPException(404, "Match not found")
 
 
 @router.get("/api/matches")
 def matches():
+    mark_used()
     return [{"id": "demo", "name": "Demo Match", "status": "live", "score": last_ball()}]
 
 
@@ -144,6 +157,7 @@ async def simulate(match_id: str, authorization: str = Header("")):
 @router.websocket("/ws")
 async def live(socket: WebSocket, matchId: str = "demo", since: int | None = None):
     await socket.accept()
+    mark_used()
     if matchId != "demo":
         await socket.close(code=1008)
         return
