@@ -1,12 +1,10 @@
-import hashlib
-import os
-from datetime import datetime, timedelta, timezone
-
 import jwt
 import psycopg
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
+
 from match import lifespan, router
+
 DATABASE_URL = os.environ["DATABASE_URL"]
 SECRET_KEY = os.environ["SECRET_KEY"]
 
